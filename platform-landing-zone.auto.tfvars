@@ -65,12 +65,18 @@ custom_replacements = {
     primary_private_dns_auto_registration_zone_enabled                   = true
     primary_private_dns_resolver_enabled                                 = true
     primary_bastion_enabled                                              = true
+    primary_nat_gateway_enabled                                          = true
 
     # Resource names primary connectivity
     primary_virtual_network_name                                 = "vnet-hub-$${starter_location_01}"
-    primary_subnet_nva_name                                      = "subnet-nva-$${starter_location_01}"
+    primary_subnet_nva_trust_name                                = "subnet-nva-trust-$${starter_location_01}"
+    primary_subnet_nva_untrust_name                              = "subnet-nva-untrust-$${starter_location_01}"
+    primary_subnet_nva_mgmt_name                                 = "subnet-nva-mgmt-$${starter_location_01}"
+    primary_nat_gateway_name                                     = "natgw-hub-$${starter_location_01}"
+    primary_nat_gateway_public_ip_name                           = "pip-natgw-hub-$${starter_location_01}"
     primary_route_table_firewall_name                            = "rt-hub-fw-$${starter_location_01}"
     primary_route_table_user_subnets_name                        = "rt-hub-std-$${starter_location_01}"
+    primary_route_table_gateway_name                             = "rt-hub-gw-$${starter_location_01}"
     primary_virtual_network_gateway_express_route_name           = "vgw-hub-er-$${starter_location_01}"
     primary_virtual_network_gateway_express_route_public_ip_name = "pip-vgw-hub-er-$${starter_location_01}"
     primary_virtual_network_gateway_vpn_name                     = "vgw-hub-vpn-$${starter_location_01}"
@@ -87,7 +93,9 @@ custom_replacements = {
     # Regional Address Space: 10.0.0.0/16
     primary_hub_address_space                          = "10.0.0.0/16"
     primary_hub_virtual_network_address_space          = "10.0.0.0/22"
-    primary_nva_subnet_address_prefix                  = "10.0.0.0/26"
+    primary_nva_trust_subnet_address_prefix            = "10.0.0.0/26"
+    primary_nva_untrust_subnet_address_prefix          = "10.0.0.192/26"
+    primary_nva_mgmt_subnet_address_prefix             = "10.0.1.0/26"
     primary_nva_ip_address                             = "10.0.0.4"
     primary_bastion_subnet_address_prefix              = "10.0.0.64/26"
     primary_gateway_subnet_address_prefix              = "10.0.0.128/27"
@@ -344,11 +352,13 @@ hub_virtual_networks = {
     default_parent_id = "$${primary_connectivity_resource_group_id}"
     enabled_resources = {
       firewall                              = false
+      firewall_policy                       = false
       bastion                               = "$${primary_bastion_enabled}"
       virtual_network_gateway_express_route = "$${primary_virtual_network_gateway_express_route_enabled}"
       virtual_network_gateway_vpn           = "$${primary_virtual_network_gateway_vpn_enabled}"
       private_dns_zones                     = "$${primary_private_dns_zones_enabled}"
       private_dns_resolver                  = "$${primary_private_dns_resolver_enabled}"
+      nat_gateway                           = "$${primary_nat_gateway_enabled}"
     }
     hub_virtual_network = {
       name                          = "$${primary_virtual_network_name}"
@@ -373,14 +383,72 @@ hub_virtual_networks = {
             }
           }]
         }
-        nva = {
-          name             = "$${primary_subnet_nva_name}"
-          address_prefixes = ["$${primary_nva_subnet_address_prefix}"]
+        nva_trust = {
+          name                            = "$${primary_subnet_nva_trust_name}"
+          address_prefixes                = ["$${primary_nva_trust_subnet_address_prefix}"]
+          default_outbound_access_enabled = false
+          route_table = {
+            assign_generated_route_table = false
+          }
+        }
+        nva_untrust = {
+          name                            = "$${primary_subnet_nva_untrust_name}"
+          address_prefixes                = ["$${primary_nva_untrust_subnet_address_prefix}"]
+          default_outbound_access_enabled = false
+          nat_gateway = {
+            assign_generated_nat_gateway = true
+          }
+          route_table = {
+            assign_generated_route_table = true
+            route_table_reference_key    = "Firewall"
+          }
+        }
+        nva_mgmt = {
+          name                            = "$${primary_subnet_nva_mgmt_name}"
+          address_prefixes                = ["$${primary_nva_mgmt_subnet_address_prefix}"]
+          default_outbound_access_enabled = false
+          nat_gateway = {
+            assign_generated_nat_gateway = true
+          }
+          route_table = {
+            assign_generated_route_table = true
+            route_table_reference_key    = "Firewall"
+          }
+        }
+      }
+    }
+    nat_gateway = {
+      name                    = "$${primary_nat_gateway_name}"
+      sku                     = "StandardV2"
+      idle_timeout_in_minutes = 10
+      ip_configurations = {
+        default = {
+          is_default                 = true
+          public_ip_creation_enabled = true
+          public_ip_configuration = {
+            name              = "$${primary_nat_gateway_public_ip_name}"
+            sku               = "StandardV2"
+            allocation_method = "Static"
+          }
         }
       }
     }
     virtual_network_gateways = {
-      subnet_address_prefix = "$${primary_gateway_subnet_address_prefix}"
+      subnet_address_prefix                      = "$${primary_gateway_subnet_address_prefix}"
+      route_table_creation_enabled               = true
+      route_table_name                           = "$${primary_route_table_gateway_name}"
+      route_table_bgp_route_propagation_enabled  = true
+      route_table_gateway_firewall_route_enabled = false
+      route_table_custom_routes = {
+        # Add one entry per peered Spoke VNet CIDR once spokes are deployed
+        # so on-prem -> spoke traffic routes symmetrically through the Palo Alto ILB:
+        # spoke_example = {
+        #   name                = "udr-spoke-example-to-nva"
+        #   address_prefix      = "10.0.16.0/24"
+        #   next_hop_type       = "VirtualAppliance"
+        #   next_hop_ip_address = "$${primary_nva_ip_address}"
+        # }
+      }
       express_route = {
         name                                  = "$${primary_virtual_network_gateway_express_route_name}"
         hosted_on_behalf_of_public_ip_enabled = "$${primary_virtual_network_gateway_express_route_hobo_public_ip_enabled}"
