@@ -24,6 +24,11 @@ on:
         required: false
         default: ''
         type: string
+      replace_resource_address:
+        description: 'Optional Terraform resource address to force-replace during plan (terraform plan -replace)'
+        required: false
+        default: ''
+        type: string
 
 jobs:
   plan_and_apply:
@@ -37,3 +42,4 @@ jobs:
       root_module_folder_relative_path: '.'
       terraform_cli_version: ${{ inputs.terraform_cli_version }}
       force_unlock_lock_id: ${{ inputs.force_unlock_lock_id }}
+      replace_resource_address: ${{ inputs.replace_resource_address }}
